@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DutyFirst - Focus & Reward</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <style>
+        :root { 
+            --primary: #f97316; 
+            --primary-light: #ffedd5;
+            --primary-dark: #ea580c;
+            --bg: #fff7ed; 
+            --text: #431407; 
+            --gray: #94a3b8;
+            --danger: #ef4444;
+            --empty-case: #f1f5f9;
+        }
+
+        body { 
+            font-family: 'Segoe UI', system-ui, sans-serif; 
+            background: var(--bg); 
+            color: var(--text); 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            padding: 15px; 
+            margin: 0; 
+            min-height: 100vh;
+        }
+
+        .card { 
+            background: white; 
+            padding: 1.5rem; 
+            border-radius: 1.5rem; 
+            box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1); 
+            width: 100%; 
+            max-width: 450px; 
+            box-sizing: border-box; 
+        }
+
+        /* Navigation */
+        nav { margin-bottom: 15px; display: flex; gap: 8px; width: 100%; max-width: 450px; }
+        nav button { 
+            flex: 1;
+            background: #fdba74; 
+            border: none; 
+            padding: 12px 5px; 
+            border-radius: 20px; 
+            cursor: pointer; 
+            color: var(--text); 
+            font-weight: bold;
+            font-size: 0.9rem;
+        }
+        nav button.active { background: var(--primary); color: white; }
+
+        /* Sync Banner */
+        .sync-banner { 
+            background: var(--primary-light); 
+            padding: 10px; 
+            border-radius: 12px; 
+            margin-bottom: 15px; 
+            display: flex; 
+            gap: 8px; 
+        }
+
+        /* Grille d'habitudes */
+        .grid-wrapper {
+            width: 100%;
+            overflow-x: auto;
+            margin-bottom: 20px;
+            background: white;
+            border-radius: 12px;
+            padding: 10px;
+            border: 1px solid #fed7aa;
+            box-sizing: border-box;
+        }
+
+        table#habitMatrix {
+            width: 100%;
+            border-collapse: separate;
+            border-spacing: 4px;
+            font-size: 0.75rem;
+        }
+
+        #habitMatrix th { color: var(--primary); padding: 5px; }
+        #habitMatrix td { 
+            border-radius: 6px; 
+            height: 28px; 
+            min-width: 28px; 
+            background: var(--empty-case); 
+            text-align: center; 
+        }
+        #habitMatrix td.active { background: var(--primary); color: white; font-weight: bold; }
+        #habitMatrix .task-label { 
+            text-align: left; 
+            background: transparent; 
+            font-weight: 600; 
+            max-width: 90px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* Stats & Cards */
+        .stats-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        .total-badge { background: var(--primary); color: white; padding: 5px 15px; border-radius: 50px; font-weight: 900; }
+        .stat-card { 
+            background: var(--primary-light); 
+            padding: 12px; 
+            border-radius: 12px; 
+            margin-bottom: 8px; 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center;
+        }
+
+        /* UI Elements */
+        .hidden { display: none; }
+        input, select, button { 
+            width: 100%; 
+            padding: 14px; 
+            margin: 5px 0; 
+            border-radius: 12px; 
+            border: 2px solid #fed7aa; 
+            box-sizing: border-box; 
+            font-size: 1rem;
+        }
+        button { background: var(--primary); color: white; font-weight: bold; border: none; cursor: pointer; }
+        button.secondary { background: var(--gray); margin-top: 15px; }
+        .duration-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        
+        #timer { font-size: 5rem; text-align: center; font-weight: 900; color: var(--primary); margin: 10px 0; font-variant-numeric: tabular-nums; }
+        .highlight { color: var(--primary); text-align: center; font-size: 1.8rem; margin: 10px 0; }
+        
+        ul { list-style: none; padding: 0; }
+        li { background: var(--bg); border: 1px solid #fed7aa; padding: 10px; margin: 6px 0; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; }
+        .del-btn { width: auto; background: var(--danger); padding: 5px 10px; font-size: 0.8rem; }
+        .reset-btn { background: transparent; color: var(--danger); border: 2px solid var(--danger); font-size: 0.8rem; padding: 10px; margin-top: 20px;}
+    </style>
+</head>
+<body>
+
+    <audio id="victorySound" src="https://actions.google.com/sounds/v1/cartoon/clime_up_the_ladder.ogg"></audio>
+
+    <nav>
+        <button id="nav-setup" onclick="showView('setup')" class="active">⚙️ Config</button>
+        <button id="nav-play" onclick="showView('play')">⚡ Action</button>
+        <button id="nav-stats" onclick="showView('stats')">📊 Stats</button>
+    </nav>
+
+    <div class="card">
+        <div class="sync-banner">
+            <input type="text" id="syncKey" placeholder="Ta clé secrète">
+            <button onclick="initSync()" style="width: auto; padding: 5px 10px;">Sync</button>
+        </div>
+
+        <div id="view-setup">
+            <h3>📋 Mes Corvées</h3>
+            <div style="display:flex; gap:5px;">
+                <input type="text" id="taskInput" placeholder="Sport, Lecture...">
+                <button onclick="addItem('task', 'taskInput')" style="width:50px">+</button>
+            </div>
+            <ul id="taskList"></ul>
+            <h3>🎁 Mes Récompenses</h3>
+            <div style="display:flex; gap:5px;">
+                <input type="text" id="rewardInput" placeholder="Série, Jeu...">
+                <button onclick="addItem('reward', 'rewardInput')" style="width:50px">+</button>
+            </div>
+            <ul id="rewardList"></ul>
+        </div>
+
+        <div id="view-play" class="hidden">
+            <div id="setup-session">
+                <label>Récompense après l'effort :</label>
+                <select id="rewardSelect"></select>
+                <label style="margin-top:15px; display:block;">Lancer le focus :</label>
+                <div class="duration-grid">
+                    <button onclick="startSession(5)">5 min</button>
+                    <button onclick="startSession(10)">10 min</button>
+                    <button onclick="startSession(15)">15 min</button>
+                    <button onclick="startSession(20)">20 min</button>
+                </div>
+            </div>
+            <div id="activeSession" class="hidden">
+                <h2 id="phaseTitle" style="text-align:center;">TRAVAIL</h2>
+                <h1 id="currentTaskDisplay" class="highlight">---</h1>
+                <div id="timer">00:00</div>
+                <p id="rewardReminder" style="text-align:center;">Ensuite : <strong id="selectedRewardDisplay"></strong></p>
+                <button onclick="cancelSession()" class="secondary">Abandonner</button>
+            </div>
+        </div>
+
+        <div id="view-stats" class="hidden">
+            <div class="stats-header">
+                <h3>Activité (7j)</h3>
+                <div id="totalTimeDisplay" class="total-badge">0 min</div>
+            </div>
+            <div class="grid-wrapper">
+                <table id="habitMatrix"></table>
+            </div>
+            <h3>Détails</h3>
+            <div id="statsContainer"></div>
+            <button onclick="clearHistory()" class="reset-btn">Réinitialiser l'historique</button>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIGURATION ---
+        const SUPABASE_URL = "https://exdcgwkjlklyamwwodeu.supabase.co";
+        const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImV4ZGNnd2tqbGtseWFtd3dvZGV1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzEyNDkxNjUsImV4cCI6MjA4NjgyNTE2NX0.XerHyvZP2LdPImpDTc36NrzFpl_G7kuzl7bfeZ-NQlo";
+        const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        let ownerKey = localStorage.getItem('ownerKey') || "";
+        let tasks = [], rewards = [], countdown;
+
+        // --- SYNCHRONISATION ---
+        window.initSync = async function() {
+            const val = document.getElementById('syncKey').value.trim();
+            if(!val) return alert("Choisis une clé pseudo !");
+            ownerKey = val;
+            localStorage.setItem('ownerKey', ownerKey);
+            await loadAllData();
+            alert("Synchronisé ! 🍊");
+        };
+
+        async function loadAllData() {
+            if(!ownerKey) return;
+            const { data: items } = await supabaseClient.from('items').select('*').eq('owner_id', ownerKey);
+            if (items) {
+                tasks = items.filter(i => i.type === 'task');
+                rewards = items.filter(i => i.type === 'reward');
+                renderLists();
+            }
+        }
+
+        window.addItem = async function(type, inputId) {
+            const name = document.getElementById(inputId).value;
+            if(!name || !ownerKey) return alert("Vérifie ta clé Sync");
+            await supabaseClient.from('items').insert([{ name, type, owner_id: ownerKey }]);
+            document.getElementById(inputId).value = '';
+            await loadAllData();
+        };
+
+        window.removeItem = async function(id) {
+            await supabaseClient.from('items').delete().eq('id', id);
+            await loadAllData();
+        };
+
+        function renderLists() {
+            document.getElementById('taskList').innerHTML = tasks.map(t => `<li>${t.name} <button class="del-btn" onclick="removeItem(${t.id})">✕</button></li>`).join('');
+            document.getElementById('rewardList').innerHTML = rewards.map(r => `<li>${r.name} <button class="del-btn" onclick="removeItem(${r.id})">✕</button></li>`).join('');
+        }
+
+        // --- NAVIGATION ---
+        window.showView = function(v) {
+            ['setup', 'play', 'stats'].forEach(x => {
+                document.getElementById('view-'+x).classList.add('hidden');
+                document.getElementById('nav-'+x).classList.remove('active');
+            });
+            document.getElementById('view-'+v).classList.remove('hidden');
+            document.getElementById('nav-'+v).classList.add('active');
+            if(v === 'play') document.getElementById('rewardSelect').innerHTML = rewards.map(r => `<option>${r.name}</option>`).join('');
+            if(v === 'stats') renderStats();
+        };
+
+        // --- CHRONO ---
+        window.startSession = function(minutes) {
+            if(!tasks.length) return alert("Ajoute une corvée !");
+            const task = tasks[Math.floor(Math.random() * tasks.length)];
+            const reward = document.getElementById('rewardSelect').value || "Repos";
+            document.getElementById('setup-session').classList.add('hidden');
+            document.getElementById('activeSession').classList.remove('hidden');
+            runTimer(minutes, task.name, reward, true);
+        };
+
+        function runTimer(minutes, taskName, rewardName, isWorkPhase) {
+            clearInterval(countdown);
+            const title = document.getElementById('phaseTitle');
+            title.innerText = isWorkPhase ? "💪 TRAVAIL" : "🎁 RÉCOMPENSE";
+            title.style.color = isWorkPhase ? "var(--primary)" : "#10b981";
+            document.getElementById('currentTaskDisplay').innerText = isWorkPhase ? taskName : rewardName;
+            document.getElementById('selectedRewardDisplay').innerText = rewardName;
+            document.getElementById('rewardReminder').style.display = isWorkPhase ? 'block' : 'none';
+
+            let seconds = minutes * 60;
+            countdown = setInterval(async () => {
+                let m = Math.floor(seconds / 60), s = seconds % 60;
+                document.getElementById('timer').textContent = `${m}:${s < 10 ? '0' + s : s}`;
+                if (--seconds < 0) {
+                    clearInterval(countdown);
+                    if(isWorkPhase) {
+                        confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
+                        document.getElementById('victorySound').play();
+                        await supabaseClient.from('history').insert([{ task_name: taskName, duration: minutes, owner_id: ownerKey }]);
+                        setTimeout(() => runTimer(25, taskName, rewardName, false), 2000);
+                    } else {
+                        alert("Cycle terminé !");
+                        document.getElementById('activeSession').classList.add('hidden');
+                        document.getElementById('setup-session').classList.remove('hidden');
+                    }
+                }
+            }, 1000);
+        }
+
+        // --- STATS & MATRIX ---
+        async function renderStats() {
+            if(!ownerKey) return;
+            const matrix = document.getElementById('habitMatrix');
+            const { data } = await supabaseClient.from('history').select('*').eq('owner_id', ownerKey);
+            if(!data) return;
+
+            // Jours (7 derniers)
+            const days = [];
+            for(let i=6; i>=0; i--) {
+                const d = new Date();
+                d.setDate(d.getDate() - i);
+                days.push(d.toISOString().split('T')[0]);
+            }
+
+            // Map d'activité
+            const taskSet = new Set(tasks.map(t => t.name));
+            const historyMap = {}; 
+            let totalMins = 0;
+
+            data.forEach(h => {
+                taskSet.add(h.task_name);
+                totalMins += h.duration;
+                const d = new Date(h.created_at).toISOString().split('T')[0];
+                if(!historyMap[h.task_name]) historyMap[h.task_name] = new Set();
+                historyMap[h.task_name].add(d);
+            });
+
+            // HTML Matrix
+            let h = `<tr><th></th>` + days.map(d => `<th>${d.split('-')[2]}</th>`).join('') + `</tr>`;
+            Array.from(taskSet).forEach(task => {
+                h += `<tr><td class="task-label">${task}</td>`;
+                days.forEach(day => {
+                    const active = historyMap[task] && historyMap[task].has(day);
+                    h += `<td class="${active ? 'active' : ''}">${active ? '✓' : ''}</td>`;
+                });
+                h += `</tr>`;
+            });
+            matrix.innerHTML = h;
+
+            // Details
+            document.getElementById('totalTimeDisplay').innerText = totalMins + " min";
+            const totals = data.reduce((acc, curr) => { acc[curr.task_name] = (acc[curr.task_name] || 0) + curr.duration; return acc; }, {});
+            document.getElementById('statsContainer').innerHTML = Object.entries(totals).map(([k,v]) => `<div class="stat-card"><b>${k}</b> <span>${v} min</span></div>`).join('');
+        }
+
+        window.clearHistory = async function() {
+            if(confirm("Effacer tout l'historique ?")) {
+                await supabaseClient.from('history').delete().eq('owner_id', ownerKey);
+                renderStats();
+            }
+        };
+
+        window.cancelSession = function() {
+            clearInterval(countdown);
+            document.getElementById('activeSession').classList.add('hidden');
+            document.getElementById('setup-session').classList.remove('hidden');
+        };
+
+        // Init
+        if(ownerKey) {
+            document.getElementById('syncKey').value = ownerKey;
+            loadAllData();
+        }
+    </script>
+</body>
+</html>
